@@ -3,7 +3,9 @@
 -- character at logout and projects from there: 5% of a level per 8 hours in an inn or city
 -- (a quarter of that outside one), capped at 1.5 levels, both raised 4% per rank of the Legacy
 -- perk Well Rested. Legacy points are spent per character, so each character's own rank is read
--- and stored. Each login compares the projection with the real value and corrects itself.
+-- and stored. Each login compares the projection with the real value and corrects the rate (the cap is exact).
+-- WoW Forever reports a character's rested XP without the cap for a moment at login, so a reading over the cap
+-- is never used.
 
 local _, ns = ...
 local BASE_RATE = 0.05 / (8 * 3600)   -- levels of rested XP per second while resting
@@ -16,6 +18,7 @@ local function DB()
 	d.chars = d.chars or {}
 	d.calib = d.calib or {}
 	d.ranks, d.rankRead, d.calib.cap = nil, nil, nil   -- from earlier versions: rank is now per character
+	d.calib.capMul = nil   -- earlier versions learned the cap, and could learn it from a reading the game hadn't capped yet
 	d.hidden = d.hidden or {}
 	for key, c in pairs(d.chars) do if not c.xpMax or c.xpMax <= 0 then d.chars[key] = nil end end
 	return d
@@ -125,7 +128,7 @@ local function RankLabel(c)
 end
 -- Corrections are stored as multipliers, so they carry across characters with different ranks.
 local function RateMul(d, c) return (1 + 0.04 * Rank(c)) * (d.calib.rate or 1) end
-local function Cap(d, c) return BASE_CAP * (1 + 0.04 * Rank(c)) * (d.calib.capMul or 1) end
+local function Cap(_, c) return BASE_CAP * (1 + 0.04 * Rank(c)) end
 
 local function AtMaxLevel()
 	local maxLevel = (GetMaxLevelForPlayerExpansion and GetMaxLevelForPlayerExpansion())
@@ -141,7 +144,8 @@ local function Project(c, now)
 	local cap = Cap(d, c)
 	local rate = BASE_RATE * RateMul(d, c) * (c.resting and 1 or OUTSIDE)
 	local levels = (c.rested or 0) / c.xpMax + rate * math.max(0, now - c.t)
-	if levels >= cap then
+	-- The game rounds the cap down to whole XP points (61,198 rather than 61,200 at level 25): that close is full.
+	if levels >= cap - 0.005 then
 		-- Saved already at or over the cap (a Well Rested rank not read yet, say): full from that moment, not earlier.
 		local fullSince = math.max(c.t, c.t + (cap - (c.rested or 0) / c.xpMax) / rate)
 		return 1, cap, 0, fullSince
@@ -219,14 +223,10 @@ local function Calibrate()
 	local gained = actual - start
 	local expectedNoCap = start + BASE_RATE * RateMul(d, c) * (c.resting and 1 or OUTSIDE) * elapsed
 	local cap = Cap(d, c)
-	local baseCap = cap / (d.calib.capMul or 1)
-	if actual > cap + 0.01 then
-		d.calib.capMul = actual / baseCap                      -- the real cap is higher
-	elseif expectedNoCap < cap - 0.02 and gained > 0.005 then
+	if actual > cap + 0.01 then return end                     -- not capped yet by the game: says nothing
+	if expectedNoCap < cap - 0.02 and actual < cap - 0.02 and gained > 0.005 then
 		local ratio = gained / (expectedNoCap - start)          -- unfilled: learn the rate
 		if ratio > 0.5 and ratio < 2 then d.calib.rate = (d.calib.rate or 1) * (0.5 + 0.5 * ratio) end
-	elseif expectedNoCap > cap * 1.3 and actual < cap - 0.02 and actual > 0.5 then
-		d.calib.capMul = actual / baseCap                      -- long enough to be full: this is the cap
 	end
 end
 

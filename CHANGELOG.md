@@ -3,6 +3,9 @@
 Versions follow semantic versioning: MAJOR.MINOR.PATCH.
 MAJOR for changes that break saved settings or commands, MINOR for new features, PATCH for fixes.
 
+## 1.4.9 (2026-12-02)
+- Characters could show as far from full when they were full. WoW Forever reports rested XP without the cap for a moment at login, and Rested Watch took that reading as a sign that the cap was higher, for every character. The cap is now always the game's own (1.5 levels, plus 4% per Well Rested rank), a reading over it is ignored, and the cap learned by earlier versions is thrown away.
+
 ## 1.4.8 (2026-11-21)
 - 1.4.7 only knew a realm it had seen itself, and since the hotfix it never sees one, so characters were still saved a second time under a blank realm and could be listed twice. It now takes the realm from the characters already saved, and folds the blank-realm entries back in.
 

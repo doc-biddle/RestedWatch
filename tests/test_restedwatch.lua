@@ -183,4 +183,45 @@ function cases.a_new_character_uses_the_realm_the_others_share()
 	T.clean(h)
 end
 
+function cases.a_login_reading_over_the_cap_teaches_nothing()
+	-- WoW Forever reports rested XP without the cap for a moment at login: 8.5 days in an inn on top of 1.66
+	-- levels reads as 2.93 levels, though the cap with Well Rested 5/5 is 1.8. An earlier version took that as a
+	-- higher cap (and kept a cap it had learned before): both are gone.
+	local now = 1794600000   -- the fake game's clock
+	local saved = { calib = { capMul = 1.0265, rate = 1 }, chars = {
+		["Shaan-Forever"] = { name = "Shaan", level = 30, xpMax = 10000, xp = 2000, rested = 16600, ranks = 5,
+			resting = true, online = false, t = now - math.floor(8.5 * 86400) },
+	} }
+	local _, h = World({ saved = saved, rested = 29300 })
+	local d = h.Env().RestedWatchDB
+	T.eq(d.calib.capMul, nil, "no learned cap")
+	T.eq(d.calib.rate, 1, "and the rate isn't touched by a full character either")
+	T.clean(h)
+end
+
+function cases.an_unfilled_character_still_tunes_the_rate()
+	local now = 1794600000   -- the fake game's clock
+	-- 1 day in an inn with Well Rested 5/5: 0.18 levels expected; the game says 0.20.
+	local saved = { calib = { rate = 1 }, chars = {
+		["Shaan-Forever"] = { name = "Shaan", level = 30, xpMax = 10000, xp = 2000, rested = 1000, ranks = 5,
+			resting = true, online = false, t = now - 86400 },
+	} }
+	local _, h = World({ saved = saved, rested = 3000 })
+	local rate = h.Env().RestedWatchDB.calib.rate
+	T.ok(rate > 1.04 and rate < 1.06, "nudged up halfway: " .. tostring(rate))
+	T.clean(h)
+end
+
+function cases.a_few_points_under_the_cap_is_full()
+	-- Well Rested 5/5: 1.8 levels is 18,000 here, but the game stops a couple of points short (61,198 of 61,200 at 25).
+	local saved = { chars = { ["Mara-Forever"] = { name = "Mara", full = "Mara", level = 30, xpMax = 10000, xp = 0,
+		rested = 17998, ranks = 5, resting = true, online = false, t = 1794600000 } } }
+	local _, h = World({ saved = saved })
+	h.Slash("RESTEDWATCH", "")
+	local out = table.concat(h.Printed(), "\n")
+	T.has(out, "Mara", "listed")
+	T.lacks(out, "full in", "as full, not as about to fill")
+	T.clean(h)
+end
+
 return cases
