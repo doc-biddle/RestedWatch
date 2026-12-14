@@ -13,7 +13,7 @@ local function World(state)
 		NewTicker = function() return { Cancel = function() end } end,
 	}
 	game.UnitName = function() return "Shaan" end
-	game.GetUnitName = function() return "Shaan" end
+	game.GetUnitName = function() return state.full or "Shaan" end
 	game.GetRealmName = function() return state.realm or "Forever" end
 	if state.secretRealm then
 		local secret = {}
@@ -221,6 +221,61 @@ function cases.a_few_points_under_the_cap_is_full()
 	local out = table.concat(h.Printed(), "\n")
 	T.has(out, "Mara", "listed")
 	T.lacks(out, "full in", "as full, not as about to fill")
+	T.clean(h)
+end
+
+-- WoW Forever characters can have a surname, and alts can share a first name: keys use the full name.
+function cases.alts_sharing_a_first_name_are_kept_apart()
+	local saved = { chars = {
+		["Shaan Dusk-Forever"] = { name = "Shaan", full = "Shaan Dusk", level = 12, xpMax = 5000, rested = 700, t = 1 },
+	} }
+	local _, h = World({ full = "Shaan Glow", saved = saved })
+	local d = h.Env().RestedWatchDB
+	T.ok(d.chars["Shaan Glow-Forever"], "this one under its full name")
+	T.eq(d.chars["Shaan Glow-Forever"].full, "Shaan Glow", "with it")
+	T.eq(d.chars["Shaan Dusk-Forever"].level, 12, "the other one untouched")
+	T.eq(d.chars["Shaan-Forever"], nil, "nothing under the first name alone")
+	T.clean(h)
+end
+
+function cases.an_entry_saved_under_the_first_name_moves_to_the_full_name()
+	-- Saved by 1.4.9 as "Shaan-Forever", with its hidden flag and session.
+	local saved = { chars = {
+		["Shaan-Forever"] = { name = "Shaan", full = "Shaan Glow", level = 30, xpMax = 10000, rested = 900, wasted = 3600, t = 1794600000 },
+	}, hidden = { ["Shaan-Forever"] = true }, session = { key = "Shaan-Forever", used = 0, bonuses = {} } }
+	local _, h = World({ full = "Shaan Glow", saved = saved })
+	local d = h.Env().RestedWatchDB
+	T.eq(d.chars["Shaan-Forever"], nil, "old key gone")
+	T.eq(d.chars["Shaan Glow-Forever"].wasted, 3600, "its history came along")
+	T.ok(d.hidden["Shaan Glow-Forever"] and not d.hidden["Shaan-Forever"], "still hidden")
+	T.eq(d.session.key, "Shaan Glow-Forever", "session")
+	T.clean(h)
+end
+
+function cases.an_old_entry_of_another_alt_with_the_same_first_name_is_left_for_it()
+	-- 1.4.9 kept only one "Shaan": the one last played, Shaan Dusk. Shaan Glow logs in first: it stays for Dusk.
+	local saved = { chars = {
+		["Shaan-Forever"] = { name = "Shaan", full = "Shaan Dusk", level = 12, xpMax = 5000, rested = 700, t = 1 },
+	} }
+	local _, h = World({ full = "Shaan Glow", saved = saved })
+	local d = h.Env().RestedWatchDB
+	T.eq(d.chars["Shaan-Forever"].full, "Shaan Dusk", "left for Shaan Dusk")
+	T.eq(d.chars["Shaan Glow-Forever"].level, 30, "Shaan Glow starts its own")
+	T.clean(h)
+	local _, h2 = World({ full = "Shaan Dusk", saved = d, level = 12 })
+	local d2 = h2.Env().RestedWatchDB
+	T.eq(d2.chars["Shaan-Forever"], nil, "moved when Shaan Dusk logs in")
+	T.ok(d2.chars["Shaan Dusk-Forever"] and d2.chars["Shaan Glow-Forever"], "both kept")
+	T.clean(h2)
+end
+
+function cases.with_no_realm_seen_a_first_name_entry_still_gives_the_realm()
+	local saved = { chars = {
+		["Shaan-Forever"] = { name = "Shaan", full = "Shaan Glow", level = 30, xpMax = 10000, rested = 900, t = 1 },
+		["Mara Dröm-Other"] = { name = "Mara", full = "Mara Dröm", level = 10, xpMax = 1000, rested = 0, t = 1 },
+	} }
+	local _, h = World({ full = "Shaan Glow", realm = "", saved = saved })
+	T.ok(h.Env().RestedWatchDB.chars["Shaan Glow-Forever"], "its own realm, not a guess")
 	T.clean(h)
 end
 

@@ -3,6 +3,9 @@
 Versions follow semantic versioning: MAJOR.MINOR.PATCH.
 MAJOR for changes that break saved settings or commands, MINOR for new features, PATCH for fixes.
 
+## 1.4.10 (2026-12-14)
+- WoW Forever characters can have a surname, and two alts sharing a first name (say Shaan Dusk and Shaan Glow) overwrote each other. Characters are now kept under their full name. Each one's saved data moves over the first time it logs in, history and hidden flag included; an entry that belonged to the other alt with the same first name is left for that one. Reported by vallin23, who also sent a fix.
+
 ## 1.4.9 (2026-12-02)
 - Characters could show as far from full when they were full. WoW Forever reports rested XP without the cap for a moment at login, and Rested Watch took that reading as a sign that the cap was higher, for every character. The cap is now always the game's own (1.5 levels, plus 4% per Well Rested rank), a reading over it is ignored, and the cap learned by earlier versions is thrown away.
 

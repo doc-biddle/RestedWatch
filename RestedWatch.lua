@@ -70,40 +70,64 @@ local function GameRealm()
 end
 
 -- The realm already in the saved data, for when no realm has been seen since the hotfix: the one this character
--- is saved under, or else the one realm every saved character shares. Nil if that can't be told.
-local function SavedRealm(list, name)
+-- is saved under (by any of its names), or else the one realm every saved character shares. Nil if that can't be told.
+local function SavedRealm(list, ...)
 	local only
 	for key in pairs(list) do
 		local n, realm = key:match("^(.-)%-(.+)$")
 		if realm then
-			if n == name then return realm end
+			for i = 1, select("#", ...) do if n == select(i, ...) then return realm end end
 			if only and only ~= realm then only = false elseif only == nil then only = realm end
 		end
 	end
 	return only or nil
 end
 
--- The character's key, "Name-Realm", using the last realm seen when the game won't say. An entry saved under
--- a blank realm by an earlier version is folded into the right one (the newer reading wins) once a realm is known.
+local function Usable(name)
+	return type(name) == "string" and name ~= "" and not (issecretvalue and issecretvalue(name))
+end
+
+-- The character's names: the full one ("Drain Gosling": WoW Forever characters can have a surname, and alts can
+-- share a first name) and the first name alone, which versions before 1.4.10 used as the key.
+local function Names()
+	local first = UnitName("player")
+	if not Usable(first) then first = "?" end
+	local ok, full = pcall(GetUnitName or UnitName, "player")
+	if not ok or not Usable(full) then full = first end
+	return full, first
+end
+
+-- Moves an entry saved under an older key to the new one, with its hidden flag and session, if it is this
+-- character's: saved with this full name (or with none, from before full names were saved). An entry already
+-- under the new key wins unless the moved one is newer.
+local function Adopt(d, from, to, full)
+	if from == to then return end
+	local old = d.chars[from]
+	if not old or (old.full and old.full ~= full) then return end
+	local c = d.chars[to]
+	if not c or (old.t or 0) > (c.t or 0) then d.chars[to] = old end
+	d.chars[from] = nil
+	if d.hidden[from] then d.hidden[to], d.hidden[from] = true, nil end
+	if d.session and d.session.key == from then d.session.key = to end
+end
+
+-- The character's key, "Full Name-Realm", using the last realm seen when the game won't say. Entries saved by
+-- earlier versions under the first name alone, or under a blank realm, are folded into it once a realm is known.
 local function Key()
 	local d = DB()
-	local name = UnitName("player") or "?"
+	local name, first = Names()
 	local realm = GameRealm()
 	d.realmOf = d.realmOf or {}
 	if realm then
 		d.realmOf[name], d.realm = realm, realm
 	end
-	realm = realm or d.realmOf[name] or d.realm or SavedRealm(d.chars, name)
+	realm = realm or d.realmOf[name] or d.realmOf[first] or d.realm or SavedRealm(d.chars, name, first)
 	if realm then d.realmOf[name], d.realm = realm, d.realm or realm end
 	if realm then
-		local key, stray = name .. "-" .. realm, d.chars[name .. "-"]
-		if stray then
-			local c = d.chars[key]
-			if not c or (stray.t or 0) > (c.t or 0) then d.chars[key] = stray end
-			d.chars[name .. "-"] = nil
-			if d.hidden[name .. "-"] then d.hidden[key], d.hidden[name .. "-"] = true, nil end
-		end
-		if d.session and d.session.key == name .. "-" then d.session.key = key end
+		local key = name .. "-" .. realm
+		Adopt(d, first .. "-" .. realm, key, name)
+		Adopt(d, name .. "-", key, name)
+		Adopt(d, first .. "-", key, name)
 		return key
 	end
 	return name .. "-"
@@ -191,8 +215,7 @@ local function Snapshot(online)
 		if c.xpMax and c.xpMax > 0 then c.t = time(); c.online = online end
 		return
 	end
-	c.name = UnitName("player")
-	c.full = (GetUnitName and GetUnitName("player")) or c.name
+	c.full, c.name = Names()
 	c.faction = UnitFactionGroup and UnitFactionGroup("player") or c.faction
 	c.class = select(2, UnitClass("player"))
 	c.level = UnitLevel("player")
