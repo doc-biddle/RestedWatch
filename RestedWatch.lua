@@ -12,6 +12,33 @@ local BASE_RATE = 0.05 / (8 * 3600)   -- levels of rested XP per second while re
 local BASE_CAP = 1.5                  -- levels of rested XP at the cap
 local OUTSIDE = 0.25                  -- logged out away from an inn or city
 
+-- Versions before 1.4.10 saved characters under their first name alone ("Aember-PvE"); now it's the full name
+-- ("Aember Midthunder-PvE"). Every entry that knows its full name is moved to it (realm kept, blank or not),
+-- without waiting for that character to log in. Where both exist, the newer reading wins.
+local function Rekey(d)
+	local moves
+	for key, c in pairs(d.chars) do
+		local n, realm = key:match("^(.-)%-(.*)$")
+		if n and type(c.full) == "string" and c.full ~= "" and c.full ~= n then
+			moves = moves or {}
+			moves[#moves + 1] = { key, c.full .. "-" .. realm }
+		end
+	end
+	for _, m in ipairs(moves or {}) do
+		local from, to = m[1], m[2]
+		local old, c = d.chars[from], d.chars[to]
+		-- Rested XP lost while full: the old entry counted it until 1.4.10, the new one since, so both add up.
+		local wasted = (old.wasted or 0) + (c and c.wasted or 0)
+		if not c or (old.t or 0) > (c.t or 0) then
+			d.chars[to] = old
+			if d.hidden[from] then d.hidden[to] = true end
+		end
+		if c and wasted > 0 then d.chars[to].wasted = wasted end
+		d.chars[from], d.hidden[from] = nil, nil
+		if d.session and d.session.key == from then d.session.key = to end
+	end
+end
+
 local function DB()
 	RestedWatchDB = RestedWatchDB or {}
 	local d = RestedWatchDB
@@ -21,6 +48,7 @@ local function DB()
 	d.calib.capMul = nil   -- earlier versions learned the cap, and could learn it from a reading the game hadn't capped yet
 	d.hidden = d.hidden or {}
 	for key, c in pairs(d.chars) do if not c.xpMax or c.xpMax <= 0 then d.chars[key] = nil end end
+	Rekey(d)
 	return d
 end
 
@@ -105,7 +133,9 @@ local function Adopt(d, from, to, full)
 	local old = d.chars[from]
 	if not old or (old.full and old.full ~= full) then return end
 	local c = d.chars[to]
+	local wasted = (old.wasted or 0) + (c and c.wasted or 0)
 	if not c or (old.t or 0) > (c.t or 0) then d.chars[to] = old end
+	if c and wasted > 0 then d.chars[to].wasted = wasted end
 	d.chars[from] = nil
 	if d.hidden[from] then d.hidden[to], d.hidden[from] = true, nil end
 	if d.session and d.session.key == from then d.session.key = to end
@@ -130,6 +160,7 @@ local function Key()
 		Adopt(d, first .. "-", key, name)
 		return key
 	end
+	Adopt(d, first .. "-", name .. "-", name)   -- no realm known at all (installed after the hotfix hid it)
 	return name .. "-"
 end
 -- Read the logged-in character's Well Rested rank and store it on that character.
@@ -824,6 +855,25 @@ SlashCmdList.RESTEDWATCH = function(msg)
 				print("Rested Watch: " .. (c.full or c.name) .. (cmd == "hide" and " hidden." or " shown."))
 			end
 		end
+	elseif cmd == "forget" then
+		-- A deleted (or test) character: the game can't tell an addon which characters still exist, so it's
+		-- removed by hand. The full name is needed when two alts share the first name.
+		local want, found, me = arg:lower(), {}, Key()
+		for key, c in pairs(d.chars) do
+			if (c.full and c.full:lower() == want) then found = { key }; break end
+			if c.name and c.name:lower() == want then found[#found + 1] = key end
+		end
+		if want == "" or #found == 0 then
+			print("Rested Watch: no saved character called \"" .. arg .. "\". Usage: /rested forget <name>")
+		elseif #found > 1 then
+			print("Rested Watch: more than one character is called " .. arg .. "; give the full name.")
+		elseif found[1] == me then
+			print("Rested Watch: that's the character you're playing; it would be saved again right away.")
+		else
+			local c = d.chars[found[1]]
+			d.chars[found[1]], d.hidden[found[1]] = nil, nil
+			print("Rested Watch: forgot " .. (c.full or c.name or found[1]) .. ".")
+		end
 	elseif cmd == "alert" and (arg == "toast" or arg == "raid" or arg == "chat" or arg == "off") then
 		d.alertMode = (arg ~= "toast") and arg or nil
 		print("Rested Watch: alerts set to " .. arg .. ".")
@@ -835,7 +885,7 @@ SlashCmdList.RESTEDWATCH = function(msg)
 		d.target = (n and n > 1) and math.floor(n) or nil
 		print("Rested Watch: " .. (d.target and ("showing only characters below level " .. d.target .. ".") or "showing characters of any level."))
 	elseif cmd == "help" then
-		print("Rested Watch: /rested (list), /rested target <level|off>, /rested alert <toast|raid|chat|off>, /rested sort <fullness|name|level|faction>, /rested hide <name>, /rested show <name>, /rested ranks <0-5> (only if it can't be read)")
+		print("Rested Watch: /rested (list), /rested target <level|off>, /rested alert <toast|raid|chat|off>, /rested sort <fullness|name|level|faction>, /rested hide <name>, /rested show <name>, /rested forget <name> (a deleted character), /rested ranks <0-5> (only if it can't be read)")
 	else
 		PrintAll()
 	end

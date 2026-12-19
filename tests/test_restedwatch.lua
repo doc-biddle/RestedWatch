@@ -252,21 +252,40 @@ function cases.an_entry_saved_under_the_first_name_moves_to_the_full_name()
 	T.clean(h)
 end
 
-function cases.an_old_entry_of_another_alt_with_the_same_first_name_is_left_for_it()
-	-- 1.4.9 kept only one "Shaan": the one last played, Shaan Dusk. Shaan Glow logs in first: it stays for Dusk.
+function cases.an_old_entry_of_another_alt_with_the_same_first_name_goes_to_that_alt()
+	-- 1.4.9 kept only one "Shaan": the one last played, Shaan Dusk. Shaan Glow logs in: the old entry is Dusk's.
 	local saved = { chars = {
 		["Shaan-Forever"] = { name = "Shaan", full = "Shaan Dusk", level = 12, xpMax = 5000, rested = 700, t = 1 },
 	} }
 	local _, h = World({ full = "Shaan Glow", saved = saved })
 	local d = h.Env().RestedWatchDB
-	T.eq(d.chars["Shaan-Forever"].full, "Shaan Dusk", "left for Shaan Dusk")
+	T.eq(d.chars["Shaan-Forever"], nil, "nothing left under the first name")
+	T.eq(d.chars["Shaan Dusk-Forever"].level, 12, "Shaan Dusk's, under its own full name")
 	T.eq(d.chars["Shaan Glow-Forever"].level, 30, "Shaan Glow starts its own")
 	T.clean(h)
-	local _, h2 = World({ full = "Shaan Dusk", saved = d, level = 12 })
-	local d2 = h2.Env().RestedWatchDB
-	T.eq(d2.chars["Shaan-Forever"], nil, "moved when Shaan Dusk logs in")
-	T.ok(d2.chars["Shaan Dusk-Forever"] and d2.chars["Shaan Glow-Forever"], "both kept")
-	T.clean(h2)
+end
+
+-- A player who installed after the hotfix hid realm names has no realm saved at all: "Aember-" and, from 1.4.10,
+-- "Aember Midthunder-" for the same character. Reported on 19 Dec 2026: every character listed twice.
+function cases.with_no_realm_ever_seen_old_first_name_entries_merge()
+	local saved = { chars = {
+		["Aember-"] = { name = "Aember", full = "Aember Midthunder", level = 4, xpMax = 2000, rested = 100, t = 10, wasted = 5000 },
+		["Aember Midthunder-"] = { name = "Aember", full = "Aember Midthunder", level = 6, xpMax = 3000, rested = 50, t = 20 },
+		["Rockhound-"] = { name = "Rockhound", full = "Rockhound Ironwander", level = 2, xpMax = 900, rested = 0, t = 30 },
+		["Rockhound Ironwander-"] = { name = "Rockhound", full = "Rockhound Ironwander", level = 1, xpMax = 400, rested = 0, t = 5 },
+	}, hidden = { ["Aember-"] = true, ["Rockhound Ironwander-"] = true } }
+	local _, h = World({ full = "Shaan Glow", realm = "", saved = saved })
+	local d = h.Env().RestedWatchDB
+	T.eq(d.chars["Aember-"], nil, "old entry folded in")
+	T.eq(d.chars["Aember Midthunder-"].level, 6, "the newer reading kept")
+	T.eq(d.chars["Aember Midthunder-"].wasted, 5000, "with the old entry's wasted history")
+	T.eq(d.hidden["Aember Midthunder-"], nil, "hidden flag of the older entry not carried over")
+	T.eq(d.chars["Rockhound Ironwander-"].level, 2, "an old entry newer than the full-name one wins")
+	T.eq(d.hidden["Rockhound-"], nil, "no flag left on the old key")
+	local n = 0
+	for _ in pairs(d.chars) do n = n + 1 end
+	T.eq(n, 3, "Aember, Rockhound and the character playing: none twice")
+	T.clean(h)
 end
 
 function cases.with_no_realm_seen_a_first_name_entry_still_gives_the_realm()
@@ -276,6 +295,28 @@ function cases.with_no_realm_seen_a_first_name_entry_still_gives_the_realm()
 	} }
 	local _, h = World({ full = "Shaan Glow", realm = "", saved = saved })
 	T.ok(h.Env().RestedWatchDB.chars["Shaan Glow-Forever"], "its own realm, not a guess")
+	T.clean(h)
+end
+
+-- A deleted character stays saved (the game can't tell an addon it's gone) until it's forgotten.
+function cases.forget_removes_a_deleted_character()
+	local saved = { chars = {
+		["Mara Kesh-Forever"] = { name = "Mara", full = "Mara Kesh", level = 1, xpMax = 400, rested = 0, t = 1 },
+		["Mara Dröm-Forever"] = { name = "Mara", full = "Mara Dröm", level = 22, xpMax = 9000, rested = 0, t = 1 },
+	}, hidden = { ["Mara Kesh-Forever"] = true } }
+	local _, h = World({ saved = saved })
+	local d = h.Env().RestedWatchDB
+	h.Slash("RESTEDWATCH", "forget Mara")
+	T.ok(d.chars["Mara Kesh-Forever"] and d.chars["Mara Dröm-Forever"], "two called Mara: neither is forgotten")
+	T.has(table.concat(h.Printed(), "\n"), "give the full name", "asks for the full name")
+	h.Slash("RESTEDWATCH", "forget mara kesh")
+	T.eq(d.chars["Mara Kesh-Forever"], nil, "forgotten")
+	T.eq(d.hidden["Mara Kesh-Forever"], nil, "with its hidden flag")
+	T.ok(d.chars["Mara Dröm-Forever"], "the other Mara kept")
+	h.Slash("RESTEDWATCH", "forget Shaan")
+	T.ok(d.chars["Shaan-Forever"], "not the character being played")
+	h.Slash("RESTEDWATCH", "forget Nobody")
+	T.has(table.concat(h.Printed(), "\n"), "no saved character", "says so")
 	T.clean(h)
 end
 

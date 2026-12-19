@@ -3,6 +3,10 @@
 Versions follow semantic versioning: MAJOR.MINOR.PATCH.
 MAJOR for changes that break saved settings or commands, MINOR for new features, PATCH for fixes.
 
+## 1.4.11 (2026-12-19)
+- Characters could be listed twice, once at an old level, if Rested Watch had never seen your realm name (installed after WoW Forever started hiding it): 1.4.10 saved each character again under its full name without moving the old entry over. Now every old entry is moved to the full name as soon as Rested Watch loads, without waiting for each character to log in, and where there are two the newer reading is kept, with the time spent full from both.
+- `/rested forget <name>` removes a character you've deleted, or one made only to test something. The game doesn't tell an addon which characters still exist, so Rested Watch can't notice on its own. Use the full name if two characters share a first name; the character you're playing can't be forgotten.
+
 ## 1.4.10 (2026-12-14)
 - WoW Forever characters can have a surname, and two alts sharing a first name (say Shaan Dusk and Shaan Glow) overwrote each other. Characters are now kept under their full name. Each one's saved data moves over the first time it logs in, history and hidden flag included; an entry that belonged to the other alt with the same first name is left for that one. Reported by vallin23, who also sent a fix.
 
